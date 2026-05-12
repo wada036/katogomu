@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>AR Picking</title>
+<style>
+  body { font-family: sans-serif; text-align: center; margin: 0; padding: 0; }
+  #ui { padding: 20px; }
+  #cameraArea { display: none; }
+  video { width: 100%; max-width: 480px; }
+  #resultBox {
+    position: absolute;
+    border: 4px solid lime;
+    display: none;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <h2>ピッキング対象IDを入力</h2>
+  <input id="targetInput" type="number" placeholder="例：123" style="font-size:24px; width:150px;">
+  <br><br>
+  <button id="startBtn" style="font-size:24px;">開始する</button>
+</div>
+
+<div id="cameraArea">
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas" style="display:none;"></canvas>
+  <div id="resultBox"></div>
+</div>
+
+<!-- OpenCV.js（ArUco対応版） -->
+<script async src="https://docs.opencv.org/4.x/opencv.js"></script>
+
+<script>
+let targetID = null;
+let streaming = false;
+
+document.getElementById("startBtn").onclick = async () => {
+  targetID = parseInt(document.getElementById("targetInput").value);
+  if (isNaN(targetID)) {
+    alert("IDを入力してください");
+    return;
+  }
+
+  document.getElementById("ui").style.display = "none";
+  document.getElementById("cameraArea").style.display = "block";
+
+  startCamera();
+};
+
+async function startCamera() {
+  const video = document.getElementById("video");
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  video.srcObject = stream;
+
+  video.onloadedmetadata = () => {
+    streaming = true;
+    detectLoop();
+  };
+}
+
+function detectLoop() {
+  if (!streaming) return;
+
+  const video = document.getElementById("video");
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+  if (cv && cv.aruco) {
+    const src = cv.imread(canvas);
+    const gray = new cv.Mat();
+    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+
+    const dictionary = new cv.aruco.getPredefinedDictionary(cv.aruco.DICT_4X4_1000);
+    const corners = new cv.MatVector();
+    const ids = new cv.Mat();
+
+    cv.aruco.detectMarkers(gray, dictionary, corners, ids);
+
+    if (!ids.empty()) {
+      for (let i = 0; i < ids.rows; i++) {
+        const id = ids.intAt(i, 0);
+
+        if (id === targetID) {
+          const c = corners.get(i);
+          drawBox(c);
+        }
+      }
+    }
+
+    src.delete(); gray.delete(); corners.delete(); ids.delete();
+  }
+
+  requestAnimationFrame(detectLoop);
+}
+
+function drawBox(corner) {
+  const box = document.getElementById("resultBox");
+
+  const x = corner.data32F[0];
+  const y = corner.data32F[1];
+  const w = corner.data32F[2] - corner.data32F[0];
+  const h = corner.data32F[5] - corner.data32F[1];
+
+  box.style.left = x + "px";
+  box.style.top = y + "px";
+  box.style.width = w + "px";
+  box.style.height = h + "px";
+  box.style.display = "block";
+}
+</script>
+
+</body>
+</html>
